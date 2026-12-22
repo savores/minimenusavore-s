@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Savore Staff</title>
+<style>
+:root{--a:#7f0019;--c:#fffdf7;--l:#d6ceae}
+*{box-sizing:border-box}
+body{margin:0;background:#EDE8D0;color:#3c3c3c;font:15px/1.6 Arial,sans-serif}
+main{max-width:640px;margin:auto;padding:16px}
+h1{font:24px Georgia,serif;color:var(--a);text-align:center}
+.card{background:var(--c);border:1px solid var(--l);border-radius:18px;padding:16px;margin:12px 0}
+input,button{font:inherit;border-radius:99px;padding:9px 16px;border:1px solid var(--a)}
+input{width:100%;margin:5px 0;background:#fff}
+button{background:#fff;color:var(--a);cursor:pointer;margin:4px 4px 0 0}
+button.on{background:var(--a);color:#fff}
+.r{display:flex;justify-content:space-between;gap:10px}
+img{max-width:100%;max-height:320px;display:block;margin-top:8px}
+[hidden]{display:none!important}
+</style></head><body><main>
+<h1>♡ Savore Staff ♡</h1>
+<div id="login" class="card">
+<input id="em" type="email" placeholder="Staff email" autocomplete="username">
+<input id="pw" type="password" placeholder="Password" autocomplete="current-password">
+<button class="on" id="in">Log in</button><p id="err"></p>
+</div>
+<div id="app" hidden>
+<button id="out">Log out</button><button id="oat">Reset Oatside count</button>
+<div><button id="t1" class="on">Orders</button><button id="t2">History</button></div>
+<div id="list"></div><div id="past" hidden></div>
+</div>
+</main>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+firebase.initializeApp({apiKey:"AIzaSyCgDJRl1qQjP1qZX-HpdEEzWu5tqURgmCc",authDomain:"savore-7b891.firebaseapp.com",projectId:"savore-7b891",storageBucket:"savore-7b891.firebasestorage.app",messagingSenderId:"397412234649",appId:"1:397412234649:web:0527d5d8b6f2085c718f08"});
+const auth=firebase.auth(),DB=firebase.firestore(),$=id=>document.getElementById(id);
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const rm=v=>"RM "+(+v||0).toFixed(2);
+let unsub,unsubH,AC,seen=null,orders=[];
+
+function ding(){try{[880,1320].forEach((f,i)=>{const o=AC.createOscillator(),g=AC.createGain(),t=AC.currentTime+i*.25;o.frequency.value=f;g.gain.setValueAtTime(.3,t);g.gain.exponentialRampToValueAtTime(.001,t+.5);o.connect(g).connect(AC.destination);o.start(t);o.stop(t+.5)})}catch(_){}}
+document.addEventListener("pointerdown",()=>{try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();AC.resume()}catch(_){}});
+
+function card(o,old){
+  const s=o.status||1,del=o.dmode=="Delivery";
+  const b=(label,st,way)=>`<button data-id="${esc(o.id)}" data-s="${st}" data-w="${way}" class="${s==st&&(o.way||0)==way?"on":""}">${label}</button>`;
+  return `<div class="card"><div class="r"><b>#${esc(o.no)} · ${esc(o.who)}</b><span>${esc(new Date(o.ts).toLocaleString("en-MY"))}</span></div>
+  ${o.phone?`<div>${esc(o.ctype)} ${esc(o.phone)}</div>`:""}
+  <div>${esc(o.dmode)}: ${esc(o.dloc)}</div><hr>
+  ${(o.lines||[]).map(l=>`<div class="r"><span>${esc(l.q)}× ${esc(l.n)}</span><span>${rm(l.p*l.q)}</span></div>`).join("")}
+  <div class="r"><b>Total (${o.pay=="cash"?"Cash":"Touch 'n Go"})</b><b>${rm(o.total)}</b></div>
+  ${String(o.proof||"").startsWith("data:image/")?`<details><summary>Payment proof</summary><img src="${esc(o.proof)}" alt="Payment proof"></details>`:""}
+  ${old?"<p>✓ Done</p>":(s==4?"<p>✓ Customer received it</p>":b("Preparing",2,0)+b("Ready",3,0)+(del?b("On the way",3,1):""))+`
+  <button data-id="${esc(o.id)}" data-done="1">Done ✓</button><button data-id="${esc(o.id)}" data-del="1">Remove</button>`}</div>`;
+
+}
+
+auth.onAuthStateChanged(u=>{
+  const ok=!!u&&!u.isAnonymous;
+  $("login").hidden=ok;$("app").hidden=!ok;
+  if(unsub){unsub();unsub=null}if(unsubH){unsubH();unsubH=null}seen=null;$("list").innerHTML=$("past").innerHTML="";
+  if(!ok)return;
+  unsub=DB.collection("orders").onSnapshot(q=>{
+    orders=q.docs.map(d=>Object.assign(d.data(),{id:d.id})).sort((a,b)=>b.ts-a.ts);
+    const keys=orders.map(o=>o.id+o.no);
+    if(seen&&keys.some(k=>!seen.has(k)))ding();
+    seen=new Set(keys);
+    $("list").innerHTML=orders.filter(o=>!o.done).map(o=>card(o)).join("")||'<div class="card">No orders yet ♡</div>';
+  },e=>$("list").innerHTML=`<div class="card">Cannot read orders (${esc(e.code)}). Check your Firestore rules.</div>`);
+  unsubH=DB.collection("history").orderBy("doneAt","desc").limit(100).onSnapshot(q=>{
+    $("past").innerHTML=q.docs.map(d=>card(Object.assign(d.data(),{id:d.id}),true)).join("")||'<div class="card">No history yet ♡</div>';
+  },e=>$("past").innerHTML=`<div class="card">Cannot read history (${esc(e.code)}). Check your Firestore rules.</div>`);
+});
+function tab(h){$("list").hidden=h;$("past").hidden=!h;$("t1").className=h?"":"on";$("t2").className=h?"on":""}
+$("t1").onclick=()=>tab(false);$("t2").onclick=()=>tab(true);
+
+$("in").onclick=()=>auth.signInWithEmailAndPassword($("em").value.trim(),$("pw").value).then(()=>$("err").textContent="").catch(e=>$("err").textContent="Login failed: "+e.code);
+$("out").onclick=()=>auth.signOut();
+const fail=e=>{$("oat").textContent="Error: "+e.code};
+let sure;
+$("oat").onclick=()=>DB.doc("stock/oat").set({used:0}).then(()=>$("oat").textContent="Oatside count reset ✓").catch(fail);
+$("list").onclick=e=>{
+  const t=e.target.closest("button");if(!t)return;
+  const ref=DB.doc("orders/"+t.dataset.id);
+  if(t.dataset.done){
+    const o=orders.find(x=>x.id===t.dataset.id);if(!o)return;
+    const {id,...d}=o,w=DB.batch();
+    w.set(DB.doc("history/"+id+"_"+o.no),Object.assign(d,{status:4,doneAt:Date.now()}));
+    w.update(ref,{status:4,done:true});
+    w.commit().catch(e=>alert("Could not save: "+e.code));return;
+  }
+  if(t.dataset.del){
+    if(sure!==t.dataset.id){sure=t.dataset.id;t.textContent="Tap again to remove";return}
+    ref.delete().catch(fail);return;
+  }
+  ref.update({status:+t.dataset.s,way:+t.dataset.w}).catch(fail);
+};
+</script></body></html>
